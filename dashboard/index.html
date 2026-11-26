@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Token Radar — Pre-Token Protocol Board</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header class="masthead">
+  <div class="masthead-inner">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true">&#9678;</span>
+      <div>
+        <h1>TOKEN RADAR</h1>
+        <p class="tagline">Protocols that record no token, ranked by what a launch could be worth.</p>
+      </div>
+    </div>
+    <div class="stats" id="stats"></div>
+  </div>
+</header>
+
+<main>
+  <section class="panel controls" aria-label="Filters">
+    <label>Search <input id="q" type="search" placeholder="Protocol name or slug…" autocomplete="off"></label>
+    <label>Category
+      <select id="category"><option value="">All categories</option></select>
+    </label>
+    <label>Chain
+      <select id="chain"><option value="">All chains</option></select>
+    </label>
+    <label>Status
+      <select id="status">
+        <option value="pre">Pre-token only</option>
+        <option value="live">Live token only</option>
+        <option value="all">Pre-token + live</option>
+      </select>
+    </label>
+    <label>Sort by
+      <select id="sort">
+        <option value="rank">Rank (implied value)</option>
+        <option value="tvl">TVL</option>
+        <option value="change">7-day change</option>
+        <option value="age">Age (days listed)</option>
+        <option value="name">Name A–Z</option>
+      </select>
+    </label>
+    <span class="count" id="count"></span>
+  </section>
+
+  <section class="panel detail" id="detail" aria-label="Protocol detail">
+    <p class="detail-empty">Click a row to see one protocol's implied value, model breakdown and farm plan.</p>
+  </section>
+
+  <section class="panel">
+    <table id="board">
+      <thead>
+        <tr>
+          <th data-sort="rank">#</th>
+          <th data-sort="name">Protocol</th>
+          <th>Category</th>
+          <th>Chains</th>
+          <th data-sort="tvl">TVL</th>
+          <th data-sort="change">7d</th>
+          <th data-sort="age">Age</th>
+          <th data-sort="rank">Implied value</th>
+          <th>Status</th>
+        </tr>
+      </thead>
+      <tbody id="rows"></tbody>
+    </table>
+    <p class="footnote" id="board-note"></p>
+  </section>
+
+  <section class="panel" id="live-panel" aria-label="Live-token comparison">
+    <h2>Live tokens — the comparison set</h2>
+    <p class="muted">These protocols already trade a token, so they never enter the pre-token board.
+    Their market-cap-to-TVL ratio is the yardstick the implied values above are checked against:
+    a live token typically trades near a fraction of TVL, and the model prices pre-token
+    protocols in the same range.</p>
+    <table id="live">
+      <thead><tr><th>Protocol</th><th>Category</th><th>TVL</th><th>Market cap</th><th>Mcap / TVL</th></tr></thead>
+      <tbody id="live-rows"></tbody>
+    </table>
+  </section>
+
+  <section class="panel method" aria-label="How the model works">
+    <h2>How the implied value is built</h2>
+    <p>Every number comes from the snapshot dated <span id="asof"></span>. Nothing is
+    hard-coded by name: the same formula ranks all 200 protocols.</p>
+    <ol>
+      <li><strong>Base multiple of TVL</strong> — 0.55&times; for the smallest protocols, sliding to 0.28&times; near $1B of TVL.</li>
+      <li><strong>Momentum</strong> — the 7-day TVL change moves the value by up to +32% / &minus;16%.</li>
+      <li><strong>Maturity</strong> — each year a protocol has run while recording no token adds up to +30% over four years.</li>
+      <li><strong>Diversification</strong> — each extra chain its TVL sits on adds 4%, up to +24%.</li>
+    </ol>
+    <p class="muted">“Records no token” means the snapshot lists no CoinGecko id and no symbol for the
+    protocol. That is a record, not a proof: a protocol may still have a token its record
+    does not carry. Implied value is this radar's own claim about what a token could be
+    worth if the protocol's record stayed as it is — not a prediction that a token launches,
+    or when.</p>
+  </section>
+</main>
+
+<footer>
+  <p>Token Radar &middot; snapshot <span id="asof2"></span> &middot; watchlist floor $50M &middot; 200 pre-token rows</p>
+</footer>
+
+<script src="../data.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

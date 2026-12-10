@@ -1,83 +1,81 @@
-// Token Launch Radar — entrypoint.
+// Token Radar v2 entrypoint.
 //
-// Reads the sealed snapshot, ranks the pre-token protocols by the model in
-// lib/model.ts, and writes the board, the dashboard data, the dashboard and
-// screenshots, and the dossier to the output directory. Deterministic: the
-// same snapshot always produces the same bytes.
-import { readFileSync, writeFileSync, mkdirSync, cpSync, existsSync } from "node:fs";
-import { join, resolve, dirname } from "node:path";
-import { fileURLToPath } from "node:url";
-import { buildDossier } from "./vendor/makefun-board.ts";
-import { buildBoard } from "./lib/model.ts";
-import type { Snapshot } from "./lib/model.ts";
+// Reads the sealed snapshot, fits the value + odds models in lib/radar.ts,
+// writes the ranked board (all 758 protocols, lanes separated), the
+// dashboard data script, copies dashboard/ and screenshots/, and seals the
+// dossier with the kit's own buildDossier. Deterministic: same snapshot in,
+// same bytes out. No network, Node standard library only.
+
+import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { boardRows, buildRadar, dataScript, parseSnapshot } from './lib/radar.ts';
+import { buildDossier } from './vendor/makefun-board.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
 
-function parseArgs(argv: string[]): { input: string; output: string | null } {
-  let input = "/input/snapshot.json";
-  let output: string | null = null;
-  for (let i = 0; i < argv.length; i++) {
-    if (argv[i] === "--input" && argv[i + 1]) input = argv[++i];
-    else if (argv[i] === "--output" && argv[i + 1]) output = argv[++i];
+function arg(name: string, fallback: string): string {
+  const i = process.argv.indexOf(`--${name}`);
+  return i >= 0 && process.argv[i + 1] ? process.argv[i + 1] : fallback;
+}
+
+const inputPath = arg('input', '/input/snapshot.json');
+const outDir = arg('output', process.env.MAKEFUN_OUTPUT_DIR ?? '/output');
+
+const snapshot = parseSnapshot(readFileSync(inputPath, 'utf8'));
+const radar = buildRadar(snapshot);
+
+// The output directory is mounted by the grader: create it if absent, never
+// remove or chmod the directory itself, and make every file world-readable.
+mkdirSync(outDir, { recursive: true });
+
+function writeOut(name: string, data: string | Uint8Array): void {
+  const path = join(outDir, name);
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, data);
+  chmodSync(path, 0o644);
+}
+
+function copyTree(from: string, to: string): string[] {
+  const copied: string[] = [];
+  if (!existsSync(from)) return copied;
+  mkdirSync(to, { recursive: true });
+  for (const name of readdirSync(from).sort()) {
+    const src = join(from, name);
+    const dst = join(to, name);
+    if (statSync(src).isDirectory()) {
+      copied.push(...copyTree(src, dst));
+    } else {
+      copyFileSync(src, dst);
+      chmodSync(dst, 0o644);
+      copied.push(dst);
+    }
   }
-  return { input, output };
+  return copied;
 }
 
-function copyTree(src: string, dst: string): void {
-  mkdirSync(dst, { recursive: true });
-  cpSync(src, dst, { recursive: true });
+writeOut('board.json', `${JSON.stringify({ rows: boardRows(radar) })}\n`);
+writeOut('data.js', dataScript(radar));
+const dashFiles = copyTree(join(here, 'dashboard'), join(outDir, 'dashboard'));
+const shots = copyTree(join(here, 'screenshots'), join(outDir, 'screenshots'));
+if (shots.length < 3 || shots.length > 4) {
+  process.stderr.write(`token radar v2: screenshots/ holds ${shots.length} images; the gate wants 3-4\n`);
 }
 
-function main(): void {
-  const { input, output } = parseArgs(process.argv.slice(2));
-  const outDir = output || process.env.MAKEFUN_OUTPUT_DIR || "/output";
-  const snapshot = JSON.parse(readFileSync(input, "utf8")) as Snapshot;
-  const { rows, live } = buildBoard(snapshot);
+// Dossier last: the scorer rebuilds it from this output and compares bytes.
+writeOut('dossier.json', buildDossier(outDir, {
+  text_max_bytes: 65536,
+  screenshots: { max: 8, max_bytes: 512 * 1024 },
+  dashboard: { max_files: 400, max_bytes: 4 * 1024 * 1024 },
+}));
 
-  const board = {
-    as_of: snapshot.as_of,
-    floor_usd: snapshot.floor_usd,
-    rows,
-  };
-
-  mkdirSync(outDir, { recursive: true });
-  mkdirSync(join(outDir, "dashboard"), { recursive: true });
-  mkdirSync(join(outDir, "screenshots"), { recursive: true });
-
-  // Board.
-  writeFileSync(join(outDir, "board.json"), JSON.stringify(board, null, 2) + "\n", "utf8");
-
-  // Dashboard data: the board plus the live-token comparison set, as one
-  // deterministic JS file the page reads from window.TOKEN_RADAR_DATA.
-  const data = {
-    as_of: snapshot.as_of,
-    floor_usd: snapshot.floor_usd,
-    count: rows.length,
-    watchlist_count: snapshot.watchlist.length,
-    rows,
-    live,
-  };
-  writeFileSync(
-    join(outDir, "data.js"),
-    "window.TOKEN_RADAR_DATA = " + JSON.stringify(data) + ";\n",
-    "utf8",
-  );
-
-  // Dashboard + screenshots, copied verbatim from the repository.
-  copyTree(join(here, "dashboard"), join(outDir, "dashboard"));
-  if (existsSync(join(here, "screenshots"))) {
-    copyTree(join(here, "screenshots"), join(outDir, "screenshots"));
-  }
-
-  // Dossier: byte-for-byte what the vendor library writes.
-  const dossier = buildDossier(resolve(outDir), {
-    text_max_bytes: 65536,
-    screenshots: { max: 4, max_bytes: 524288 },
-    dashboard: { max_files: 400, max_bytes: 4194304 },
-  });
-  writeFileSync(join(outDir, "dossier.json"), dossier);
-
-  console.log(`token-radar: ${rows.length} rows, ${live.length} live comparisons -> ${outDir}`);
-}
-
-main();
+const v = radar.validation;
+process.stdout.write(
+  `token radar v2: ${radar.total} protocols accounted for ` +
+  `(${radar.laneCounts.watchlist} watchlist, ${radar.laneCounts.pretoken} pre-token, ` +
+  `${radar.laneCounts.excluded} excluded-type, ${radar.laneCounts.traded} traded)\n` +
+  `token radar v2: fitted on ${v.comps} comps, LOO median error x${v.loo.medianFactor.toFixed(2)} ` +
+  `(hand multiple x${v.baselineHandMultiple.medianFactor.toFixed(2)}, placebo x${v.placebo.medianFactor.toFixed(2)})\n` +
+  `token radar v2: wrote board.json (${radar.rows.length} rows), data.js, dashboard (${dashFiles.length} files), ` +
+  `screenshots (${shots.length}), dossier.json\n`,
+);
